@@ -2781,7 +2781,7 @@ function rotApply(d) {
       loaded:true, err:'', role:d.role, me:d.me, pass:d.passScore,
       staleDays:d.staleDays || 183, highDiff:d.highDiff || 7, today:d.today || todayStr(),
       people:d.people, items:d.items, subs:d.subs, hist:d.hist || [], scores:d.scores,
-      sublog:d.sublog || [], round:d.round || { name:'', open:false, at:'' },
+      sublog:d.sublog || [], round:d.round || { name:'', open:false, at:'' }, subHist:d.subHist || [],
       subsAll:d.subs, 
       common:d.common || [], dash:d.dash || []
     });
@@ -3068,6 +3068,7 @@ function rotProfileHtml(name) {
   </div>
   ${rotWantHtml(name)}
   ${rotMySubsHtml(name)}
+  ${rotPastSubsHtml(name)}
   <div class="section-title">全部業務地圖</div>`;
 }
 
@@ -3182,7 +3183,55 @@ async function rotInfoSave(gid) {
 }
 // ── 新增／改名／停用細項 ─────────────────────
 function rotSubMngBtns(s) {
-  return `<button class="btn btn-sm btn-default" onclick="rotSubRename('${s.id}')">改名</button> <button class="btn btn-sm btn-default" style="color:var(--red)" onclick="rotSubOff('${s.id}',1)">停用</button> `;
+  return `${R.role === 'admin' ? `<button class="btn btn-sm btn-default" onclick="R.subOwnerForm='${s.id}';rotOpen(R.openGid)">換人</button> ` : ''}<button class="btn btn-sm btn-default" onclick="rotSubRename('${s.id}')">改名</button> <button class="btn btn-sm btn-default" style="color:var(--red)" onclick="rotSubOff('${s.id}',1)">停用</button> `;
+}
+// ── 細項換負責人（限管理員）115/12/04 ─────────
+// 細項的換手紀錄（時間由舊到新）
+function rotSubHistOf(id) { return (R.subHist || []).filter(h => h.id === id).sort((a, b) => (a.date + a.t < b.date + b.t ? -1 : 1)); }
+// 歷任一行字：慧（～115/12/04）→ 婉琳
+function rotSubHistLine(s) {
+  const hs = rotSubHistOf(s.id);
+  if (!hs.length) return '';
+  const seg = hs.map(h => `${esc(h.from.join('、') || '（無）')}（～${rocDate(h.date)}）`).join(' → ');
+  return `<div style="font-size:11px;color:var(--text2);margin-top:2px">歷任：${seg} → ${esc(s.owner)}</div>`;
+}
+function rotSubOwnerForm(s, it) {
+  const cur = rotOwnersOf(s);
+  const t = new Date();
+  const def = `${t.getFullYear() - 1911}/${String(t.getMonth() + 1).padStart(2, '0')}/${String(t.getDate()).padStart(2, '0')}`;
+  return `<div class="rot-form" style="display:block;margin:4px 0">
+    <div style="font-weight:600;margin-bottom:6px">「${esc(s.name)}」換負責人</div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+      新負責人 ${it.owners.map(o => `<label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" class="so-owner" value="${esc(o)}"${cur.includes(o) ? ' checked' : ''}>${esc(o)}</label>`).join('')}
+      生效日 <input id="so-date" value="${def}" style="width:96px" placeholder="115/12/04">
+      <input id="so-note" placeholder="備註（選填，例：輪訓）" style="flex:1;min-width:160px">
+    </div>
+    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" onclick="rotSubOwnerSubmit('${s.id}')">確定換人</button><button class="btn btn-sm btn-default" onclick="R.subOwnerForm='';rotOpen(R.openGid)">取消</button>
+      <span class="hint" style="flex-basis:auto">只能選這項業務的現任負責人；要換給其他人，先在上方加為負責人。原本的自評紀錄都保留</span></div>
+  </div>`;
+}
+async function rotSubOwnerSubmit(id) {
+  const owners = Array.from(document.querySelectorAll('.so-owner:checked')).map(c => c.value);
+  if (!owners.length) { toast('請至少選一位負責人'); return; }
+  const date = (document.getElementById('so-date').value || '').trim();
+  const note = (document.getElementById('so-note').value || '').trim();
+  if (await rotSubCall({ action:'rotSubOwner', id, owners: owners.join('、'), date, note }, '已更換負責人')) {
+    R.subOwnerForm = ''; if (R.openGid) rotOpen(R.openGid);
+  }
+}
+// 個人頁：做過、但現在不是負責人的細項
+function rotPastSubsHtml(name) {
+  const isAdm = R.role === 'admin';
+  const last = {};   // 細項 → 這個人最後一次被換下的日期
+  (R.subHist || []).forEach(h => { if (h.from.includes(name) && !h.to.includes(name)) last[h.id] = h.date > (last[h.id] || '') ? h.date : (last[h.id] || h.date); });
+  const ids = Object.keys(last).filter(id => { const x = R.subsAll.find(s => s.id === id); return x && !rotOwnersOf(x).includes(name); });
+  if (!ids.length) return '';
+  const order = R.items.map(i => i.id);
+  const rows = ids.map(id => R.subsAll.find(s => s.id === id))
+    .sort((a, b) => order.indexOf(a.gid) - order.indexOf(b.gid) || (a.id < b.id ? -1 : 1));
+  return `<div class="rot-list" style="margin-top:12px"><h5>🔁 做過的細項<span style="background:var(--surface2);color:var(--text2);border-radius:10px;padding:1px 8px;font-size:11px;">${rows.length}</span></h5>
+    ${rows.map(x => `<div class="rot-li" onclick="rotOpen('${x.gid}')"><span class="g">${x.gid}</span><span class="t">${esc(x.name)}${isAdm ? `<br><span style="color:var(--text2);font-size:11px;">換手日 ${rocDate(last[x.id])}・現在由 ${esc(x.owner)} 負責${x.off ? '（已停用）' : ''}</span>` : ''}</span></div>`).join('')}
+  </div>`;
 }
 // it＝在大項明細裡新增；it 為 null＝在個人頁新增（先選大項）
 function rotSubAddForm(it, name) {
@@ -3204,7 +3253,7 @@ function rotSubAddForm(it, name) {
       <span class="hint" style="flex-basis:auto">同一件事不要拆太細；新增後主管看得到</span></div>
   </div>`;
 }
-const ROT_SUB_ERR = { 'help required':'自評 7 分以上請寫需要協助', 'bad diff':'自評難度請填 1～10（可 0.5）', 'missing name':'請填業務項目', forbidden:'只有這項業務的負責人或主管可以操作', 'bad owner':'負責人要是這項業務的負責人', closed:'業務地圖尚未開放', 'round closed':'目前沒有開放自評' };
+const ROT_SUB_ERR = { 'help required':'自評 7 分以上請寫需要協助', 'bad diff':'自評難度請填 1～10（可 0.5）', 'missing name':'請填業務項目', forbidden:'只有這項業務的負責人或主管可以操作', 'bad owner':'負責人要是這項業務的負責人', closed:'業務地圖尚未開放', 'round closed':'目前沒有開放自評', 'missing owner':'請至少選一位負責人', 'bad date':'生效日格式：民國年/月/日，例 115/12/04', 'future date':'生效日不能是未來', 'sub off':'這個細項已停用' };
 async function rotSubCall(params, msg) {
   try {
     const r = await apiGet(params);
@@ -3654,7 +3703,7 @@ function rotOpen(gid) {
   const canMng = s => isAdm || (R.me && rotOwnersOf(s).includes(R.me));
   const anyMng = subs.some(canMng);
   html += `<div class="rot-sec"><h4>細項（${subs.length}）</h4>${subs.length ? `<table class="rot-tbl"><thead><tr><th>編號</th><th>業務項目</th><th>負責人</th>${showDiff ? '<th>自評難度</th><th>需要協助</th>' : ''}${anyMng ? '<th></th>' : ''}</tr></thead><tbody>
-    ${subs.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.owner)}</td>${showDiff ? `<td style="${s.diff >= R.highDiff ? 'color:var(--red);font-weight:700' : ''}">${s.diff != null ? s.diff : '—'}</td><td style="white-space:pre-wrap">${s.diff != null && s.diff >= R.highDiff && rotNoHelp(s.help) ? '<span style="color:var(--red);font-weight:600">未填（自評 ≥' + R.highDiff + ' 必填）</span>' : (esc(s.help) || '—')}</td>` : ''}${anyMng ? `<td style="white-space:nowrap">${canMng(s) ? rotSubMngBtns(s) : ''}</td>` : ''}</tr>`).join('')}
+    ${subs.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.owner)}${isAdm ? rotSubHistLine(s) : ''}</td>${showDiff ? `<td style="${s.diff >= R.highDiff ? 'color:var(--red);font-weight:700' : ''}">${s.diff != null ? s.diff : '—'}</td><td style="white-space:pre-wrap">${s.diff != null && s.diff >= R.highDiff && rotNoHelp(s.help) ? '<span style="color:var(--red);font-weight:600">未填（自評 ≥' + R.highDiff + ' 必填）</span>' : (esc(s.help) || '—')}</td>` : ''}${anyMng ? `<td style="white-space:nowrap">${canMng(s) ? rotSubMngBtns(s) : ''}</td>` : ''}</tr>${isAdm && R.subOwnerForm === s.id ? `<tr><td colspan="${3 + (showDiff ? 2 : 0) + (anyMng ? 1 : 0)}">${rotSubOwnerForm(s, it)}</td></tr>` : ''}`).join('')}
     </tbody></table>` : '<div style="font-size:12px;color:var(--text2)">沒有細項</div>'}
     ${canAddSub ? (R.subForm === gid ? rotSubAddForm(it) : `<div style="margin-top:8px"><button class="btn btn-sm btn-default" onclick="R.subForm='${gid}';rotOpen('${gid}')">＋ 新增細項</button></div>`) : ''}</div>`;
 
