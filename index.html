@@ -588,6 +588,15 @@ table.delay-table.plan-qtbl th.cur{background:#dbeafe;color:#1d4ed8;}
   .rot-pend{font-size:12px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:4px 8px;margin:4px 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
   .rot-pend .btn{padding:1px 8px;font-size:11px;}
   .rot-cell.rot-part{background:transparent;border:1px dashed var(--border);color:var(--text2);font-size:10px;font-weight:500;}
+  /* 115/12/14 網頁關閉：非管理員只看到關閉畫面 */
+  body.site-closed #tabs, body.site-closed #main, body.site-closed #defpass-bar { display:none !important; }
+  #closed-card { display:none; max-width:440px; margin:12vh auto 0; padding:36px 28px; text-align:center; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); }
+  body.site-closed #closed-card { display:block; }
+  #closed-card .ic { font-size:40px; line-height:1; margin-bottom:12px; }
+  #closed-card h2 { font-size:20px; font-weight:700; margin-bottom:8px; }
+  #closed-card p { font-size:13px; color:var(--text2); line-height:1.7; }
+  #defpass-bar { display:none; background:#fffbeb; border-bottom:1px solid #fde68a; color:#92400e; font-size:13px; padding:8px 24px; }
+  #defpass-bar a { color:inherit; font-weight:700; }
 </style>
 </head>
 <body>
@@ -603,6 +612,13 @@ table.delay-table.plan-qtbl th.cur{background:#dbeafe;color:#1d4ed8;}
     <button id="login-btn" onclick="showLoginModal()">登入</button>
     <button id="logout-btn" style="display:none" onclick="doLogout()">登出</button>
   </div>
+</div>
+
+<div id="defpass-bar">⚠ 管理員密碼還是預設的 admin，請到 <a href="javascript:void 0" onclick="switchTab(document.getElementById('tab-settings'))">⚙️ 設定</a> 修改密碼。</div>
+<div id="closed-card" role="status">
+  <div class="ic">🔒</div>
+  <h2>本網頁已關閉</h2>
+  <p>本系統僅限管理者使用。</p>
 </div>
 
 <div id="tabs">
@@ -1104,6 +1120,20 @@ function session(k, v) {
 function isAdmin()    { return !!session('wt_admin'); }
 function isTaskOnly() { return !!session('wt_taskonly'); }   // 專用帳號本身（不代表任何同仁）
 // 有新增任務權限：專用帳號，或人事號在專用帳號名單的同仁（本人登入）
+// 115/12/14：網頁關閉，僅限管理員使用（後端 SITE_ADMIN_ONLY 同步）
+const SITE_ADMIN_ONLY = true;
+function siteClosed() { return SITE_ADMIN_ONLY && !isAdmin(); }
+// 顯示關閉畫面：清掉非管理員的登入與這台電腦暫存的資料，不向伺服器讀任何東西
+function showClosed() {
+  clearSession();
+  try { localStorage.removeItem('wt_local'); } catch (e) {}
+  G.items = []; G.members = []; G.statusMap = {};
+  document.body.classList.add('site-closed');
+  showLoading(false); setSyncing(false);
+  document.getElementById('user-label').textContent = '';
+  document.getElementById('login-btn').style.display = '';
+  document.getElementById('logout-btn').style.display = 'none';
+}
 function canTask()    { return isTaskOnly() || !!session('wt_task'); }
 // 可選全部狀態、可指定完成日期：管理員 + 5 組專用帳號
 function canFullStatus() { return isAdmin() || canTask(); }
@@ -1119,9 +1149,11 @@ async function doLogin() {
   let r = null;
   try { r = await apiGet({ action:'login', user:u, pass:p, token:'' }); } catch(e) {}
   showLoading(false);
-  if (!r || !r.ok) { err.textContent = r ? '人事號或密碼錯誤' : '無法連線，請稍後再試'; return; }
+  if (r && r.error === 'closed') { err.textContent = '本網頁已關閉，僅限管理者登入'; return; }
+  if (r && r.ok && SITE_ADMIN_ONLY && r.role !== 'admin') { err.textContent = '本網頁已關閉，僅限管理者登入'; return; }
+  if (!r || !r.ok) { err.textContent = r ? '帳號或密碼錯誤' : '無法連線，請稍後再試'; return; }
   session('wt_token', r.token);
-  if (r.role === 'admin') { session('wt_admin','1'); session('wt_user','管理員'); }
+  if (r.role === 'admin') { session('wt_admin','1'); session('wt_user','管理員'); document.body.classList.remove('site-closed'); }
   else if (r.role === 'taskonly') { session('wt_taskonly','1'); session('wt_user', r.name); }
   else { session('wt_user', r.name); if (r.canTask) session('wt_task','1'); }
   closeLoginModal();
@@ -1165,6 +1197,8 @@ function applyAuth() {
   document.getElementById('btn-shift').style.display = isAdmin() ? '' : 'none';
   // 延遲率：僅管理員可見
   document.getElementById('delay-section').style.display = isAdmin() ? '' : 'none';
+  // 管理員還在用預設密碼 → 頁首提醒
+  document.getElementById('defpass-bar').style.display = isAdmin() && G.cfg.defaultPass ? 'block' : 'none';
 }
 
 // ══════════════════════════════════════════════
@@ -1203,6 +1237,8 @@ let _loadSeq = 0, _dirtyKeys = null;   // 背景更新期間同仁自己改過�
 async function loadAll(opts) {
   // 舊版登入（沒有 token）的同仁／管理員 session 一律清掉，請重新登入
   if (currentUser() && !session('wt_token')) clearSession();
+  if (siteClosed()) { _loadSeq++; showClosed(); return; }
+  document.body.classList.remove('site-closed');
   const seq = ++_loadSeq;
   _dirtyKeys = new Set();
   const cache = bootLoad();
@@ -1223,12 +1259,13 @@ async function loadAll(opts) {
 
   const pRead = apiGet({ action:'read', year: G.year }).then(d => {
     if (seq !== _loadSeq) return;
-    if (d.authOk === false) { clearSession(); bootClear(); toast('登入已逾時，請重新登入', 3500); }
+    if (d.authOk === false || d.error === 'closed') { showClosed(); toast('登入已逾時，請重新登入', 3500); return; }
     applyRead(d, _dirtyKeys);
     bootSave('read', d);
     if (shown) { applyAuth(); populateFilters(); refreshAll(); } else show();
   }).catch(() => {
     if (seq !== _loadSeq || shown) return;
+    if (siteClosed()) { showClosed(); return; }
     loadLocal(); normalizeData(); mergeBuiltinHolidays(); show();
   });
   const pRot = rotLoad().then(d => {
@@ -1241,6 +1278,7 @@ async function loadAll(opts) {
   });
   await Promise.all([pRead, pRot]);
   if (seq !== _loadSeq) return;
+  if (siteClosed()) return;
   if (!shown) show();
   setSyncing(false);
   _dirtyKeys = null;
@@ -2658,6 +2696,7 @@ async function saveSettings() {
     });
     if (r && r.ok === false) { toast(r.error === 'forbidden' ? '登入已逾時，請重新登入後再儲存' : '儲存失敗：' + r.error, 3500); return; }
     toast('設定已儲存');
+    if (G.cfg.adminPass) { G.cfg.defaultPass = G.cfg.adminPass === 'admin'; applyAuth(); }
   } catch(e) { toast('設定已暫存（離線）'); }
   // 密碼只在送出時帶一次，之後不留在瀏覽器
   G.members.forEach(m => delete m.pwd);
