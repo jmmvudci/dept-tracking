@@ -1504,7 +1504,7 @@ function renderOverview() {
       <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
       <div class="pct">${d} / ${assigned.length} 完成（${pct}%）</div>
       ${dlHtml}
-      ${isAdmin() && todoOpenOf(m.name).length ? `<div class="todo-badge" title="交辦中的事項">📌 交辦 ${todoOpenOf(m.name).length}</div>` : ''}
+      ${isAdmin() ? todoBadge(m.name) : ''}
     </div>`;
   }).join('') || '<div style="padding:30px;color:var(--text2)">尚無成員資料</div>';
 
@@ -4465,13 +4465,58 @@ loadAll();
 //  交辦事項（115/12/18）：不押完成日、不算延遲率；首頁看交辦日與已過幾天。只有管理員
 //  一件交辦給多人 → 每人各一筆，分開完成
 // ══════════════════════════════════════════════
-const TD = { form:false, sel:new Set() };
+const TD = { form:false, sel:new Set(), statOpen:false, statK:null };
+function todoBadge(name) {
+  const n = todoOpenOf(name).length;
+  const st = todoStats(curPeriodKey()).find(r => r.name === name);
+  const avg = st && st.avg != null ? st.avg : null;
+  if (!n && avg == null) return '';
+  const parts = [];
+  if (n) parts.push(`交辦 ${n}`);
+  if (avg != null) parts.push(`平均 <span class="todo-days ${todoAvgLevel(avg)}">${avg}</span> 天`);
+  return `<div class="todo-badge" title="交辦中件數／本期平均完成天數（工作天）">📌 ${parts.join(' · ')}</div>`;
+}
 function todoOpenOf(name) { return (G.todos||[]).filter(t => t.status !== 'done' && t.name === name); }
 function todoDays(from, to) {
   const a = new Date(from + 'T00:00'), b = new Date((to || todayStr()) + 'T00:00');
   return Math.max(0, Math.round((b - a) / 86400000));
 }
 function todoLevel(n) { return n >= 15 ? 'high' : n >= 8 ? 'mid' : ''; }
+// 工作天：交辦日隔天起算到完成日（或今天），扣掉週六日與假日；當天完成＝0
+function todoWorkdays(from, to) {
+  const end = to || todayStr();
+  let n = 0;
+  const d = parseLocalDate(from);
+  for (let i = 0; i < 3660; i++) {
+    d.setDate(d.getDate() + 1);
+    const ds = dateStr(d);
+    if (ds > end) break;
+    if (isWorkdayStr(ds)) n++;
+  }
+  return n;
+}
+function todoAvgLevel(v) { return v > 14 ? 'high' : v > 7 ? 'mid' : ''; }
+// 統計期間跟延遲率一樣（11/1～隔年 10/31），依「交辦日」歸期
+function todoPeriodKeys() {
+  const ks = new Set((G.todos||[]).map(t => periodKeyOf(t.date)).filter(k => k != null));
+  ks.add(curPeriodKey());
+  return [...ks].sort((a, b) => b - a);
+}
+function todoStats(k) {
+  const isCur = k === curPeriodKey();
+  const inK = (G.todos||[]).filter(t => periodKeyOf(t.date) === k);
+  const names = G.members.filter(m => !m.hidden).map(m => m.name);
+  inK.forEach(t => { if (!names.includes(t.name)) names.push(t.name); });
+  return names.map(name => {
+    const done = inK.filter(t => t.name === name && t.status === 'done').map(t => todoWorkdays(t.date, t.doneDate));
+    const open = isCur ? (G.todos||[]).filter(t => t.name === name && t.status !== 'done') : [];
+    const ow = open.map(t => todoWorkdays(t.date));
+    return { name, doneN: done.length,
+      avg: done.length ? Math.round(done.reduce((a, b) => a + b, 0) / done.length * 10) / 10 : null,
+      min: done.length ? Math.min(...done) : null, max: done.length ? Math.max(...done) : null,
+      openN: open.length, openMax: ow.length ? Math.max(...ow) : null };
+  }).filter(r => r.doneN || r.openN);
+}
 function todoMD(d) { const p = String(d||'').split('-'); return p.length === 3 ? `${+p[1]}/${+p[2]}` : d; }
 function renderTodos() {
   const el = document.getElementById('todo-section');
@@ -4531,11 +4576,37 @@ function renderTodos() {
         <td><div class="todo-text">${esc(t.text)}</div>${t.note ? `<div class="todo-sub">📎 ${esc(t.note)}</div>` : ''}</td>
         <td style="white-space:nowrap">${esc(t.name)}</td>
         <td style="white-space:nowrap">${t.date} → ${t.doneDate}</td>
-        <td style="white-space:nowrap">${todoDays(t.date, t.doneDate)} 天</td>
+        <td style="white-space:nowrap">${todoWorkdays(t.date, t.doneDate)} 工作天</td>
         <td class="todo-acts"><button class="btn btn-sm btn-default" onclick="todoReopen('${t.id}')">↩ 改回進行中</button>
           <button class="btn btn-sm btn-default" title="刪除" onclick="todoDel('${t.id}')">🗑</button></td>
       </tr>`).join('')}</tbody></table></details>` : ''}
+    ${todoStatsHtml(fp)}
   </div>`;
+}
+function todoStatsHtml(fp) {
+  const ks = todoPeriodKeys();
+  if (TD.statK == null || !ks.includes(TD.statK)) TD.statK = curPeriodKey();
+  const k = TD.statK, isCur = k === curPeriodKey();
+  const rows = todoStats(k).filter(r => !fp || r.name === fp);
+  const avgCell = r => r.avg == null ? '<span style="color:var(--text2)">—</span>'
+    : `<span class="todo-days ${todoAvgLevel(r.avg)}">${r.avg} 天</span>`;
+  return `<details class="todo-done" ${TD.statOpen ? 'open' : ''} ontoggle="TD.statOpen=this.open">
+    <summary>📊 各人交辦統計（${periodLabel(k)}）</summary>
+    <div style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px;color:var(--text2);flex-wrap:wrap">
+      期間：<select onchange="TD.statK=+this.value;renderTodos()">${ks.map(x => `<option value="${x}" ${x===k?'selected':''}>${periodShort(x)}${x===curPeriodKey()?'（本期）':''}</option>`).join('')}</select>
+      <span>天數皆為工作天（扣週六日與假日），依交辦日歸期；平均超過 7 天橘色、超過 14 天紅色</span>
+    </div>
+    ${rows.length ? `<table class="todo-table"><thead><tr><th>同仁</th><th>已完成</th><th>平均完成天數</th><th>最快／最慢</th>${isCur ? '<th>交辦中</th><th>交辦中最久</th>' : ''}</tr></thead>
+      <tbody>${rows.map(r => `<tr>
+        <td style="white-space:nowrap">${esc(r.name)}</td>
+        <td>${r.doneN} 件</td>
+        <td>${avgCell(r)}</td>
+        <td>${r.doneN ? `${r.min}／${r.max} 天` : '—'}</td>
+        ${isCur ? `<td>${r.openN ? r.openN + ' 件' : '—'}</td>
+          <td>${r.openMax == null ? '—' : `<span class="todo-days ${todoAvgLevel(r.openMax)}">${r.openMax} 天</span>`}</td>` : ''}
+      </tr>`).join('')}</tbody></table>`
+      : '<div style="font-size:13px;color:var(--text2);padding:6px 0">這個期間沒有交辦資料</div>'}
+  </details>`;
 }
 function todoToggleForm(v) {
   TD.form = v; TD.sel = new Set();
@@ -4582,7 +4653,7 @@ function todoDone(id) {
   const t = todoGet(id); if (!t) return;
   const d = prompt(`「${t.text}」（${t.name}）\n完成日期（預設今天，可改）：`, todayStr());
   if (d === null) return;
-  todoCall({ type:'done', id, date: d.trim() || todayStr() }, `已完成，共 ${todoDays(t.date, d.trim() || todayStr())} 天`);
+  todoCall({ type:'done', id, date: d.trim() || todayStr() }, `已完成，共 ${todoWorkdays(t.date, d.trim() || todayStr())} 個工作天`);
 }
 function todoReopen(id) { todoCall({ type:'reopen', id }, '已改回進行中'); }
 function todoDel(id) {
