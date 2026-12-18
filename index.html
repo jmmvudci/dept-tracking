@@ -4543,7 +4543,7 @@ function renderTodos() {
       </div>
     </div>` : '';
   const row = t => {
-    const n = todoDays(t.date), lv = todoLevel(n);
+    const n = todoWorkdays(t.date), lv = todoLevel(n);   // 已過：工作天，跟下方統計一致
     const last = (t.log||[]).filter(l => l.text).slice(-1)[0];
     return `<tr class="${lv ? 'todo-' + lv : ''}">
       <td><div class="todo-text">${esc(t.text)}</div>
@@ -4551,7 +4551,7 @@ function renderTodos() {
         ${last ? `<div class="todo-sub">💬 ${esc(last.text)}（${todoMD(last.t.slice(0,10))}）</div>` : ''}</td>
       <td style="white-space:nowrap">${esc(t.name)}</td>
       <td style="white-space:nowrap">${todoMD(t.date)}</td>
-      <td><span class="todo-days ${lv}">${n === 0 ? '今天' : n + ' 天'}</span></td>
+      <td><span class="todo-days ${lv}">${n} 天</span></td>
       <td class="todo-acts">
         <button class="btn btn-sm btn-default" title="記一句進度" onclick="todoProgress('${t.id}')">💬</button>
         <button class="btn btn-sm btn-default" title="修改" onclick="todoEdit('${t.id}')">✏️</button>
@@ -4562,12 +4562,12 @@ function renderTodos() {
   el.innerHTML = `<div class="todo-box">
     <div class="todo-head">
       <div class="section-title">📌 交辦中 <span class="badge">${open.length}</span></div>
-      <span style="font-size:11px;color:var(--text2)">已過 8–14 天橘色、15 天以上紅色</span>
+      <span style="font-size:11px;color:var(--text2)">已過天數為工作天（扣週六日與假日）；8–14 天橘色、15 天以上紅色</span>
       <span style="flex:1"></span>
       ${TD.form ? '' : '<button class="btn btn-sm btn-primary" onclick="todoToggleForm(true)">＋ 新增交辦</button>'}
     </div>
     ${form}
-    ${open.length ? `<table class="todo-table"><thead><tr><th>交辦事項</th><th>同仁</th><th>交辦日</th><th>已過</th><th></th></tr></thead>
+    ${open.length ? `<table class="todo-table"><thead><tr><th>交辦事項</th><th>同仁</th><th>交辦日</th><th>已過（工作天）</th><th></th></tr></thead>
       <tbody>${open.map(row).join('')}</tbody></table>`
       : '<div style="font-size:13px;color:var(--text2);padding:6px 0">目前沒有交辦中的事項</div>'}
     ${done.length ? `<details class="todo-done"><summary>✅ 已完成交辦（${done.length}）</summary>
