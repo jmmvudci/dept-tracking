@@ -585,18 +585,30 @@ table.delay-table.plan-qtbl th.cur{background:#dbeafe;color:#1d4ed8;}
   body.print-plan .plan-item,body.print-plan .plan-head{break-inside:avoid;box-shadow:none;}
   body.print-plan .plan-qtbl textarea{border:none;resize:none;}
 }
-  .rot-pend{font-size:12px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:4px 8px;margin:4px 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
-  .rot-pend .btn{padding:1px 8px;font-size:11px;}
-  .rot-cell.rot-part{background:transparent;border:1px dashed var(--border);color:var(--text2);font-size:10px;font-weight:500;}
-  /* 115/12/14 網頁關閉：非管理員只看到關閉畫面 */
-  body.site-closed #tabs, body.site-closed #main, body.site-closed #defpass-bar { display:none !important; }
-  #closed-card { display:none; max-width:440px; margin:12vh auto 0; padding:36px 28px; text-align:center; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); }
-  body.site-closed #closed-card { display:block; }
-  #closed-card .ic { font-size:40px; line-height:1; margin-bottom:12px; }
-  #closed-card h2 { font-size:20px; font-weight:700; margin-bottom:8px; }
-  #closed-card p { font-size:13px; color:var(--text2); line-height:1.7; }
-  #defpass-bar { display:none; background:#fffbeb; border-bottom:1px solid #fde68a; color:#92400e; font-size:13px; padding:8px 24px; }
-  #defpass-bar a { color:inherit; font-weight:700; }
+
+/* ── 交辦事項（115/12/18，只有管理員） ── */
+.todo-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;margin-bottom:16px;}
+.todo-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.todo-head .section-title{margin:0;}
+.todo-table{width:100%;border-collapse:collapse;font-size:13px;}
+.todo-table th{text-align:left;font-weight:600;color:var(--text2);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;}
+.todo-table td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top;}
+.todo-table tr:last-child td{border-bottom:none;}
+.todo-text{font-weight:500;line-height:1.5;}
+.todo-sub{font-size:12px;color:var(--text2);margin-top:2px;}
+.todo-days{font-weight:700;white-space:nowrap;}
+.todo-days.mid{color:var(--orange);} .todo-days.high{color:var(--red);}
+tr.todo-high td{background:var(--red-light);} tr.todo-mid td{background:var(--orange-light);}
+.todo-acts{white-space:nowrap;text-align:right;}
+.todo-acts button{margin-left:4px;}
+.todo-form{background:var(--surface2);border:1px dashed var(--border);border-radius:8px;padding:12px;margin-bottom:12px;display:grid;gap:8px;}
+.todo-form textarea,.todo-form input[type=text],.todo-form input[type=date]{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:13px;}
+.todo-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.todo-chips label{border:1px solid var(--border);border-radius:16px;padding:3px 10px;font-size:12px;cursor:pointer;background:var(--surface);user-select:none;}
+.todo-chips label.on{background:var(--accent-light);border-color:var(--accent);color:var(--accent);font-weight:600;}
+.todo-chips input{display:none;}
+.todo-done summary{cursor:pointer;font-size:13px;color:var(--text2);margin-top:10px;}
+.todo-badge{display:inline-block;margin-top:6px;font-size:11px;background:var(--yellow-light);color:var(--yellow);border-radius:10px;padding:2px 8px;font-weight:600;}
 </style>
 </head>
 <body>
@@ -612,13 +624,6 @@ table.delay-table.plan-qtbl th.cur{background:#dbeafe;color:#1d4ed8;}
     <button id="login-btn" onclick="showLoginModal()">登入</button>
     <button id="logout-btn" style="display:none" onclick="doLogout()">登出</button>
   </div>
-</div>
-
-<div id="defpass-bar">⚠ 管理員密碼還是預設的 admin，請到 <a href="javascript:void 0" onclick="switchTab(document.getElementById('tab-settings'))">⚙️ 設定</a> 修改密碼。</div>
-<div id="closed-card" role="status">
-  <div class="ic">🔒</div>
-  <h2>本網頁已關閉</h2>
-  <p>本系統僅限管理者使用。</p>
 </div>
 
 <div id="tabs">
@@ -641,6 +646,7 @@ table.delay-table.plan-qtbl th.cur{background:#dbeafe;color:#1d4ed8;}
     </div>
     <div id="overview-top">
       <div id="overview-top-left">
+        <div id="todo-section"></div>
         <div id="overview-stats"></div>
         <div id="overdue-panel" style="display:none"></div>
         <div id="due-section"></div>
@@ -1002,6 +1008,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycby0a49UxpOi0O9Mf9yA_ILt
 // ══════════════════════════════════════════════
 const G = {
   year: 2026,
+  todos:     [],  // 交辦事項（只有管理員）
   members:   [],  // {name, empId, pwd}
   items:     [],  // {id, name, type, deadline, deadtime, members[], note}
   statusMap: {},  // key → {status, completedAt}
@@ -1120,20 +1127,6 @@ function session(k, v) {
 function isAdmin()    { return !!session('wt_admin'); }
 function isTaskOnly() { return !!session('wt_taskonly'); }   // 專用帳號本身（不代表任何同仁）
 // 有新增任務權限：專用帳號，或人事號在專用帳號名單的同仁（本人登入）
-// 115/12/14：網頁關閉，僅限管理員使用（後端 SITE_ADMIN_ONLY 同步）
-const SITE_ADMIN_ONLY = true;
-function siteClosed() { return SITE_ADMIN_ONLY && !isAdmin(); }
-// 顯示關閉畫面：清掉非管理員的登入與這台電腦暫存的資料，不向伺服器讀任何東西
-function showClosed() {
-  clearSession();
-  try { localStorage.removeItem('wt_local'); } catch (e) {}
-  G.items = []; G.members = []; G.statusMap = {};
-  document.body.classList.add('site-closed');
-  showLoading(false); setSyncing(false);
-  document.getElementById('user-label').textContent = '';
-  document.getElementById('login-btn').style.display = '';
-  document.getElementById('logout-btn').style.display = 'none';
-}
 function canTask()    { return isTaskOnly() || !!session('wt_task'); }
 // 可選全部狀態、可指定完成日期：管理員 + 5 組專用帳號
 function canFullStatus() { return isAdmin() || canTask(); }
@@ -1149,11 +1142,9 @@ async function doLogin() {
   let r = null;
   try { r = await apiGet({ action:'login', user:u, pass:p, token:'' }); } catch(e) {}
   showLoading(false);
-  if (r && r.error === 'closed') { err.textContent = '本網頁已關閉，僅限管理者登入'; return; }
-  if (r && r.ok && SITE_ADMIN_ONLY && r.role !== 'admin') { err.textContent = '本網頁已關閉，僅限管理者登入'; return; }
-  if (!r || !r.ok) { err.textContent = r ? '帳號或密碼錯誤' : '無法連線，請稍後再試'; return; }
+  if (!r || !r.ok) { err.textContent = r ? '人事號或密碼錯誤' : '無法連線，請稍後再試'; return; }
   session('wt_token', r.token);
-  if (r.role === 'admin') { session('wt_admin','1'); session('wt_user','管理員'); document.body.classList.remove('site-closed'); }
+  if (r.role === 'admin') { session('wt_admin','1'); session('wt_user','管理員'); }
   else if (r.role === 'taskonly') { session('wt_taskonly','1'); session('wt_user', r.name); }
   else { session('wt_user', r.name); if (r.canTask) session('wt_task','1'); }
   closeLoginModal();
@@ -1197,8 +1188,6 @@ function applyAuth() {
   document.getElementById('btn-shift').style.display = isAdmin() ? '' : 'none';
   // 延遲率：僅管理員可見
   document.getElementById('delay-section').style.display = isAdmin() ? '' : 'none';
-  // 管理員還在用預設密碼 → 頁首提醒
-  document.getElementById('defpass-bar').style.display = isAdmin() && G.cfg.defaultPass ? 'block' : 'none';
 }
 
 // ══════════════════════════════════════════════
@@ -1237,8 +1226,6 @@ let _loadSeq = 0, _dirtyKeys = null;   // 背景更新期間同仁自己改過�
 async function loadAll(opts) {
   // 舊版登入（沒有 token）的同仁／管理員 session 一律清掉，請重新登入
   if (currentUser() && !session('wt_token')) clearSession();
-  if (siteClosed()) { _loadSeq++; showClosed(); return; }
-  document.body.classList.remove('site-closed');
   const seq = ++_loadSeq;
   _dirtyKeys = new Set();
   const cache = bootLoad();
@@ -1259,13 +1246,12 @@ async function loadAll(opts) {
 
   const pRead = apiGet({ action:'read', year: G.year }).then(d => {
     if (seq !== _loadSeq) return;
-    if (d.authOk === false || d.error === 'closed') { showClosed(); toast('登入已逾時，請重新登入', 3500); return; }
+    if (d.authOk === false) { clearSession(); bootClear(); toast('登入已逾時，請重新登入', 3500); }
     applyRead(d, _dirtyKeys);
     bootSave('read', d);
     if (shown) { applyAuth(); populateFilters(); refreshAll(); } else show();
   }).catch(() => {
     if (seq !== _loadSeq || shown) return;
-    if (siteClosed()) { showClosed(); return; }
     loadLocal(); normalizeData(); mergeBuiltinHolidays(); show();
   });
   const pRot = rotLoad().then(d => {
@@ -1278,7 +1264,6 @@ async function loadAll(opts) {
   });
   await Promise.all([pRead, pRot]);
   if (seq !== _loadSeq) return;
-  if (siteClosed()) return;
   if (!shown) show();
   setSyncing(false);
   _dirtyKeys = null;
@@ -1291,6 +1276,7 @@ function applyRead(d, keep) {
     G.items     = d.items     || [];
     G.holidays  = d.holidays  || [];
     G.deleted   = d.deleted   || [];
+    G.todos     = d.todos     || [];
     G.cfg       = Object.assign(G.cfg, d.cfg || {});
     G.year      = d.year || G.year;
     G.statusMap = {};
@@ -1462,6 +1448,7 @@ function populateFilters() {
 // ══════════════════════════════════════════════
 function renderOverview() {
   const fp = document.getElementById('ov-person-filter').value;
+  renderTodos();
   const members = fp
     ? visibleMembers().filter(m => m.name === fp)
     : visibleMembers();
@@ -1517,6 +1504,7 @@ function renderOverview() {
       <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
       <div class="pct">${d} / ${assigned.length} 完成（${pct}%）</div>
       ${dlHtml}
+      ${isAdmin() && todoOpenOf(m.name).length ? `<div class="todo-badge" title="交辦中的事項">📌 交辦 ${todoOpenOf(m.name).length}</div>` : ''}
     </div>`;
   }).join('') || '<div style="padding:30px;color:var(--text2)">尚無成員資料</div>';
 
@@ -2613,8 +2601,26 @@ function addMember() {
   renderSettings(); populateFilters(); saveSettings();
 }
 
-function editMember(i) {
+async function editMember(i) {
   const m = G.members[i];
+  // 改姓名：任務負責人、追蹤狀態會一起改（由後端處理），不會對不上
+  const newName = prompt(`修改姓名（目前：${m.name}）\n改名後，他負責的任務與完成狀態會一起改到新名字。留空或不變＝不修改：`, m.name);
+  if (newName === null) return;
+  const nn = newName.trim();
+  if (nn && nn !== m.name) {
+    if (/[,_]/.test(nn)) { toast('姓名不能有逗號或底線'); return; }
+    if (G.members.some((x,k) => k !== i && x.name === nn)) { toast('這個姓名已經有人用了'); return; }
+    const n = G.items.filter(it => it.members.includes(m.name)).length;
+    if (!confirm(`確定把「${m.name}」改名為「${nn}」？\n他的 ${n} 筆任務與狀態會一起改到新名字。`)) return;
+    try {
+      const r = await apiGet({ action:'renameMember', from:m.name, to:nn });
+      if (!r || r.ok === false) { toast('改名失敗：' + (r && r.error || '未知錯誤'), 3500); return; }
+      toast(`已改名，任務 ${r.res.items} 筆、狀態 ${r.res.status} 筆一起更新`, 3500);
+      await loadAll();
+      renderSettings();
+      return;
+    } catch(e) { toast('改名失敗（連線問題），請稍後再試', 3500); return; }
+  }
   const newPwd = prompt(`修改 ${m.name} 的密碼（留空不修改）：`, '');
   if (newPwd === null) return;
   if (newPwd.trim()) G.members[i].pwd = newPwd.trim();
@@ -2652,7 +2658,12 @@ function visibleItems() {
 }
 
 function removeMember(i) {
-  if (!confirm(`確定移除 ${G.members[i].name}？`)) return;
+  const nm = G.members[i].name;
+  const n = G.items.filter(it => it.members.includes(nm)).length;
+  if (n) {
+    // 還有任務的人：移除後首頁、矩陣就看不到他的任務與狀態（資料還在，但對不上）
+    if (!confirm(`⚠ ${nm} 目前還有 ${n} 筆任務。\n\n移除後，首頁和追蹤矩陣會看不到這些任務的狀態，延遲率也不會算到他。\n・如果只是要「改名」，請按取消，改用「編輯」改姓名（任務會一起改）。\n・如果是離職不想顯示，建議勾「隱藏」就好。\n\n仍要移除嗎？`)) return;
+  } else if (!confirm(`確定移除 ${nm}？`)) return;
   G.members.splice(i,1);
   renderSettings(); populateFilters(); saveSettings();
 }
@@ -2696,7 +2707,6 @@ async function saveSettings() {
     });
     if (r && r.ok === false) { toast(r.error === 'forbidden' ? '登入已逾時，請重新登入後再儲存' : '儲存失敗：' + r.error, 3500); return; }
     toast('設定已儲存');
-    if (G.cfg.adminPass) { G.cfg.defaultPass = G.cfg.adminPass === 'admin'; applyAuth(); }
   } catch(e) { toast('設定已暫存（離線）'); }
   // 密碼只在送出時帶一次，之後不留在瀏覽器
   G.members.forEach(m => delete m.pwd);
@@ -2823,7 +2833,7 @@ function rotApply(d) {
       loaded:true, err:'', role:d.role, me:d.me, pass:d.passScore,
       staleDays:d.staleDays || 183, highDiff:d.highDiff || 7, today:d.today || todayStr(),
       people:d.people, items:d.items, subs:d.subs, hist:d.hist || [], scores:d.scores,
-      sublog:d.sublog || [], round:d.round || { name:'', open:false, at:'' }, subHist:d.subHist || [], pending:d.pending || [],
+      sublog:d.sublog || [], round:d.round || { name:'', open:false, at:'' },
       subsAll:d.subs, 
       common:d.common || [], dash:d.dash || []
     });
@@ -2973,9 +2983,9 @@ function renderRot(keepFilters) {
   } else {
     html += rotAdminOverviewHtml();
     const tab = (v, label) => `<button class="due-tab${R.view === v ? ' active' : ''}" onclick="rotSetView('${v}')">${label}</button>`;
-    html += `<div class="rot-viewbar"><div class="due-tabs">${tab('map','🗺 業務地圖')}${tab('matrix','🧮 評分總表')}${tab('todo',`📝 歷程待補（${rotTodo().length}）`)}${tab('help',`🆘 需要協助（${rotHelpRows().length}）`)}${tab('changes',`🆕 新增／停用的細項（${rotChangesRows().length}）`)}${tab('pending',`⏳ 預計換手（${rotPendingRows().length}）`)}</div>
+    html += `<div class="rot-viewbar"><div class="due-tabs">${tab('map','🗺 業務地圖')}${tab('matrix','🧮 評分總表')}${tab('todo',`📝 歷程待補（${rotTodo().length}）`)}${tab('help',`🆘 需要協助（${rotHelpRows().length}）`)}${tab('changes',`🆕 新增／停用的細項（${rotChangesRows().length}）`)}</div>
       ${R.view === 'matrix' ? rotLegend() : ''}</div>`;
-    html += R.view === 'matrix' ? rotMatrixHtml() : R.view === 'todo' ? rotTodoHtml() : R.view === 'help' ? rotHelpHtml() : R.view === 'changes' ? rotChangesHtml() : R.view === 'pending' ? rotPendingHtml() : rotMapHtml(null);
+    html += R.view === 'matrix' ? rotMatrixHtml() : R.view === 'todo' ? rotTodoHtml() : R.view === 'help' ? rotHelpHtml() : R.view === 'changes' ? rotChangesHtml() : rotMapHtml(null);
   }
   body.innerHTML = html;
 }
@@ -3110,8 +3120,6 @@ function rotProfileHtml(name) {
   </div>
   ${rotWantHtml(name)}
   ${rotMySubsHtml(name)}
-  ${rotPartSubsHtml(name)}
-  ${rotPastSubsHtml(name)}
   <div class="section-title">全部業務地圖</div>`;
 }
 
@@ -3129,44 +3137,6 @@ const ROT_ACTS = { process:'🔧 流程／制度問題', familiar:'👥 熟悉�
 const ROT_ACT_TIP = { process:'主管會協調處理（跨部門、發文、修辦法）', familiar:'會安排代理人或前任帶著做', tool:'會評估用工具或系統改善', redo:'主管請你重新評估這一項（難度或需要協助的內容）', watch:'主管已看過，先觀察' };
 function rotNoHelp(t) { return !String(t || '').trim() || /^(無|沒有|-|–|—|n\/?a)$/i.test(String(t).trim()); }
 function rotHighSubs(name) { return R.subs.filter(x => x.diff != null && x.diff >= R.highDiff && (!name || rotOwnersOf(x).includes(name))); }
-// ── 預計換手（只有管理員看得到）115/12/04 ──
-function rotPendingOf(kind, id) { return (R.pending || []).filter(x => x.status === '待生效' && (kind === '大項' ? x.type === '大項' && x.gid === id : x.type === '細項' && x.sid === id)).sort((a, b) => a.date < b.date ? -1 : 1); }
-function rotPendingDesc(x) {
-  if (x.type === '細項') return `預計 ${rocDate(x.date)} 換給 <b>${esc(x.to)}</b>`;
-  const when = `預計 ${esc(x.month)} 起`;
-  return x.from && x.to ? `${when}：<b>${esc(x.from)}</b> 換成 <b>${esc(x.to)}</b>` : x.to ? `${when}：新增負責人 <b>${esc(x.to)}</b>` : `${when}：<b>${esc(x.from)}</b> 卸任`;
-}
-function rotPendingLine(x) {
-  return `<div class="rot-pend">⏳ ${rotPendingDesc(x)}${x.note ? `<span style="color:var(--text2)">（${esc(x.note)}）</span>` : ''} <button class="btn btn-sm btn-default" onclick="rotPendingCancel('${x.id}')">取消</button></div>`;
-}
-async function rotPendingCancel(id) {
-  if (!confirm('取消這筆預計換手？')) return;
-  await rotSubCall({ action:'rotPendingCancel', id }, '已取消預計換手');
-}
-function rotPendingRows() { return (R.pending || []).filter(x => x.status === '待生效'); }
-function rotPendingHtml() {
-  const it = gid => R.items.find(i => i.id === gid) || { name:'' };
-  const sub = sid => (R.subsAll || []).find(x => x.id === sid) || { name: sid };
-  const all = (R.pending || []).slice().sort((a, b) => (a.status === '待生效') !== (b.status === '待生效') ? (a.status === '待生效' ? -1 : 1) : (a.status === '待生效' ? (a.date < b.date ? -1 : 1) : (a.doneAt < b.doneAt ? 1 : -1)));
-  const st = x => x.status === '待生效' ? '<span class="plan-st submitted">待生效</span>' : x.status === '已生效' ? '<span class="plan-st approved">已生效</span>' : x.status === '已取消' ? '<span class="plan-st" style="background:var(--surface2);color:var(--text2)">已取消</span>' : `<span class="plan-st overdue" title="${esc(x.result)}">未執行</span>`;
-  return `<div style="font-size:12px;color:var(--text2);margin-bottom:8px">換人時生效日（細項）或交接年月（大項）填未來，就會排在這裡；到期後系統自動換人並寫入紀錄。同仁看不到預計換手，生效後才會出現</div>
-    <div style="overflow-x:auto"><table class="rot-tbl"><thead><tr><th>生效</th><th>狀態</th><th>業務</th><th>細項</th><th>內容</th><th>備註</th><th>排定</th><th></th></tr></thead><tbody>
-    ${all.map(x => `<tr${x.status === '待生效' ? '' : ' style="opacity:.6"'}><td style="white-space:nowrap">${x.type === '大項' ? esc(x.month) : rocDate(x.date)}</td><td>${st(x)}${x.status === '未執行' && x.result ? `<div style="font-size:11px;color:var(--red)">${esc(ROT_PEND_ERR[x.result] || x.result)}</div>` : ''}</td>
-      <td><a href="javascript:void 0" onclick="rotOpen('${x.gid}')" style="color:inherit"><span style="color:var(--text2);font-size:11px">${esc(x.gid)}</span> ${esc(it(x.gid).name)}</a></td>
-      <td>${x.type === '細項' ? esc(sub(x.sid).name) : '<span style="color:var(--text2)">（大項）</span>'}</td>
-      <td>${x.type === '細項' ? `${esc(x.from || '（無）')} → <b>${esc(x.to)}</b>` : rotPendingDesc(x).replace(/^預計 [^：]+：/, '')}</td><td>${esc(x.note || '')}</td>
-      <td style="font-size:11px;color:var(--text2);white-space:nowrap">${esc(String(x.at).replace('T', ' '))}</td>
-      <td>${x.status === '待生效' ? `<button class="btn btn-sm btn-default" onclick="rotPendingCancel('${x.id}')">取消</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" style="color:var(--text2)">目前沒有預計換手</td></tr>'}
-    </tbody></table></div>`;
-}
-const ROT_PEND_ERR = { 'not current owner':'到期時原負責人已不是負責人', 'already owner':'到期時接手人已是負責人', 'sub off':'細項已停用', 'not found':'細項已不存在', 'bad owner':'接手人已不在名單', 'unknown item':'大項已不存在' };
-// 參與細項：負責某個細項、但不是該大項的負責人（不算現任、不評分）115/12/04
-function rotPartSubs(it, name) { return R.subs.filter(x => x.gid === it.id && rotOwnersOf(x).includes(name) && !it.owners.includes(name)); }
-function rotParticipants(it) {
-  const m = {};
-  R.subs.filter(x => x.gid === it.id).forEach(x => rotOwnersOf(x).filter(n => !it.owners.includes(n)).forEach(n => (m[n] = m[n] || []).push(x)));
-  return m;
-}
 function rotOwnersOf(x) { return String(x.owner || '').split(/[、,，]/).map(t => t.trim()).filter(Boolean); }
 function rotHelpRows(all) { return R.subs.filter(x => (x.diff != null && x.diff >= R.highDiff) || (all && !rotNoHelp(x.help))); }
 function rotHighBanner(name) {
@@ -3264,68 +3234,7 @@ async function rotInfoSave(gid) {
 }
 // ── 新增／改名／停用細項 ─────────────────────
 function rotSubMngBtns(s) {
-  return `${R.role === 'admin' ? `<button class="btn btn-sm btn-default" onclick="R.subOwnerForm='${s.id}';rotOpen(R.openGid)">換人</button> ` : ''}<button class="btn btn-sm btn-default" onclick="rotSubRename('${s.id}')">改名</button> <button class="btn btn-sm btn-default" style="color:var(--red)" onclick="rotSubOff('${s.id}',1)">停用</button> `;
-}
-// ── 細項換負責人（限管理員）115/12/04 ─────────
-// 細項的換手紀錄（時間由舊到新）
-function rotSubHistOf(id) { return (R.subHist || []).filter(h => h.id === id).sort((a, b) => (a.date + a.t < b.date + b.t ? -1 : 1)); }
-// 歷任一行字：慧（～115/12/04）→ 婉琳
-function rotSubHistLine(s) {
-  const hs = rotSubHistOf(s.id);
-  if (!hs.length) return '';
-  const seg = hs.map(h => `${esc(h.from.join('、') || '（無）')}（～${rocDate(h.date)}）`).join(' → ');
-  return `<div style="font-size:11px;color:var(--text2);margin-top:2px">歷任：${seg} → ${esc(s.owner)}</div>`;
-}
-function rotSubOwnerForm(s, it) {
-  const cur = rotOwnersOf(s);
-  const t = new Date();
-  const def = `${t.getFullYear() - 1911}/${String(t.getMonth() + 1).padStart(2, '0')}/${String(t.getDate()).padStart(2, '0')}`;
-  return `<div class="rot-form" style="display:block;margin:4px 0">
-    <div style="font-weight:600;margin-bottom:6px">「${esc(s.name)}」換負責人</div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
-      新負責人 ${it.owners.concat(R.people.map(p => p.name).filter(n => !it.owners.includes(n))).map(o => `<label style="display:flex;align-items:center;gap:3px;cursor:pointer${it.owners.includes(o) ? '' : ';color:var(--text2)'}" title="${it.owners.includes(o) ? '大項負責人' : '不是大項負責人：只參與這個細項，不算大項現任、不評分'}"><input type="checkbox" class="so-owner" value="${esc(o)}"${cur.includes(o) ? ' checked' : ''}>${esc(o)}${it.owners.includes(o) ? '' : '<sup>參與</sup>'}</label>`).join('')}
-      生效日 <input id="so-date" value="${def}" style="width:96px" placeholder="115/12/04" title="填未來日期＝預計換手，到那天自動生效">
-      <input id="so-note" placeholder="備註（選填，例：輪訓）" style="flex:1;min-width:160px">
-    </div>
-    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" onclick="rotSubOwnerSubmit('${s.id}')">確定換人</button><button class="btn btn-sm btn-default" onclick="R.subOwnerForm='';rotOpen(R.openGid)">取消</button>
-      <span class="hint" style="flex-basis:auto">生效日填未來＝預計換手，到那天自動生效（只有你看得到）。標「參與」的同仁不是這項業務的負責人：只負責這個細項，不算大項現任、不評分。原本的自評紀錄都保留</span></div>
-  </div>`;
-}
-async function rotSubOwnerSubmit(id) {
-  const owners = Array.from(document.querySelectorAll('.so-owner:checked')).map(c => c.value);
-  if (!owners.length) { toast('請至少選一位負責人'); return; }
-  const date = (document.getElementById('so-date').value || '').trim();
-  const note = (document.getElementById('so-note').value || '').trim();
-  const m = date.match(/^(\d{2,4})\D(\d{1,2})\D(\d{1,2})$/);
-  const iso = m ? `${Number(m[1]) < 1911 ? Number(m[1]) + 1911 : m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
-  const future = iso && iso > todayStr();
-  if (await rotSubCall({ action:'rotSubOwner', id, owners: owners.join('、'), date, note }, future ? `已排定預計換手：${date} 自動生效` : '已更換負責人')) {
-    R.subOwnerForm = ''; if (R.openGid) rotOpen(R.openGid);
-  }
-}
-// 個人頁：參與的細項（不是大項負責人）
-function rotPartSubsHtml(name) {
-  const rows = [];
-  R.items.forEach(it => rotPartSubs(it, name).forEach(x => rows.push({ it, x })));
-  if (!rows.length) return '';
-  return `<div class="rot-list" style="margin-top:12px"><h5>🧩 參與的細項<span style="background:var(--surface2);color:var(--text2);border-radius:10px;padding:1px 8px;font-size:11px;">${rows.length}</span></h5>
-    <div style="font-size:11px;color:var(--text2);margin-bottom:6px">只負責大項裡的這個細項，不算該大項的負責人、不評分</div>
-    ${rows.map(({ it, x }) => `<div class="rot-li" onclick="rotOpen('${it.id}')"><span class="g">${it.id}</span><span class="t">${esc(x.name)}<br><span style="color:var(--text2);font-size:11px;">${esc(it.name)}</span></span></div>`).join('')}
-  </div>`;
-}
-// 個人頁：做過、但現在不是負責人的細項
-function rotPastSubsHtml(name) {
-  const isAdm = R.role === 'admin';
-  const last = {};   // 細項 → 這個人最後一次被換下的日期
-  (R.subHist || []).forEach(h => { if (h.from.includes(name) && !h.to.includes(name)) last[h.id] = h.date > (last[h.id] || '') ? h.date : (last[h.id] || h.date); });
-  const ids = Object.keys(last).filter(id => { const x = R.subsAll.find(s => s.id === id); return x && !rotOwnersOf(x).includes(name); });
-  if (!ids.length) return '';
-  const order = R.items.map(i => i.id);
-  const rows = ids.map(id => R.subsAll.find(s => s.id === id))
-    .sort((a, b) => order.indexOf(a.gid) - order.indexOf(b.gid) || (a.id < b.id ? -1 : 1));
-  return `<div class="rot-list" style="margin-top:12px"><h5>🔁 做過的細項<span style="background:var(--surface2);color:var(--text2);border-radius:10px;padding:1px 8px;font-size:11px;">${rows.length}</span></h5>
-    ${rows.map(x => `<div class="rot-li" onclick="rotOpen('${x.gid}')"><span class="g">${x.gid}</span><span class="t">${esc(x.name)}${isAdm ? `<br><span style="color:var(--text2);font-size:11px;">換手日 ${rocDate(last[x.id])}・現在由 ${esc(x.owner)} 負責${x.off ? '（已停用）' : ''}</span>` : ''}</span></div>`).join('')}
-  </div>`;
+  return `<button class="btn btn-sm btn-default" onclick="rotSubRename('${s.id}')">改名</button> <button class="btn btn-sm btn-default" style="color:var(--red)" onclick="rotSubOff('${s.id}',1)">停用</button> `;
 }
 // it＝在大項明細裡新增；it 為 null＝在個人頁新增（先選大項）
 function rotSubAddForm(it, name) {
@@ -3333,14 +3242,13 @@ function rotSubAddForm(it, name) {
   const g = it ? it.id : (R.subFormGid && mineItems.some(i => i.id === R.subFormGid) ? R.subFormGid : mineItems[0].id);
   const cur = R.items.find(i => i.id === g);
   const owners = cur.owners;
-  const others = R.role === 'admin' ? R.people.map(p => p.name).filter(n => !owners.includes(n)) : [];
   const defOwner = R.role === 'admin' ? (name && owners.includes(name) ? name : owners[0]) : R.me;
   return `<div class="rot-form" style="display:block;margin:8px 0">
     <div style="font-weight:600;margin-bottom:6px">新增細項${it ? '' : `：<select id="sa-gid" onchange="R.subFormGid=this.value;renderRot(true)">${mineItems.map(i => `<option value="${i.id}"${i.id === g ? ' selected' : ''}>${i.id} ${esc(i.name)}</option>`).join('')}</select>`}</div>
     <input type="hidden" id="sa-gid-h" value="${g}">
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="sa-name" placeholder="業務項目（必填）" style="flex:1;min-width:220px">
-      負責人 <select id="sa-owner"><optgroup label="大項負責人">${owners.map(o => `<option${o === defOwner ? ' selected' : ''}>${esc(o)}</option>`).join('')}</optgroup>${others.length ? `<optgroup label="其他同仁（只參與這個細項）">${others.map(o => `<option>${esc(o)}</option>`).join('')}</optgroup>` : ''}</select>
+      負責人 <select id="sa-owner">${owners.map(o => `<option${o === defOwner ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>
       自評難度 <input id="sa-diff" type="number" min="1" max="10" step="0.5" style="width:64px">
     </div>
     <textarea id="sa-help" rows="2" placeholder="需要協助（自評 ≥${R.highDiff} 必填）" style="width:100%;margin-top:6px;font-family:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px"></textarea>
@@ -3348,7 +3256,7 @@ function rotSubAddForm(it, name) {
       <span class="hint" style="flex-basis:auto">同一件事不要拆太細；新增後主管看得到</span></div>
   </div>`;
 }
-const ROT_SUB_ERR = { 'help required':'自評 7 分以上請寫需要協助', 'bad diff':'自評難度請填 1～10（可 0.5）', 'missing name':'請填業務項目', forbidden:'只有這項業務的負責人或主管可以操作', 'bad owner':'負責人要是這項業務的負責人或部門同仁', closed:'業務地圖尚未開放', 'round closed':'目前沒有開放自評', 'missing owner':'請至少選一位負責人', 'bad date':'生效日格式：民國年/月/日，例 115/12/04', 'future date':'生效日不能是未來', 'sub off':'這個細項已停用', 'not pending':'這筆已生效或已取消，請重新整理' };
+const ROT_SUB_ERR = { 'help required':'自評 7 分以上請寫需要協助', 'bad diff':'自評難度請填 1～10（可 0.5）', 'missing name':'請填業務項目', forbidden:'只有這項業務的負責人或主管可以操作', 'bad owner':'負責人要是這項業務的負責人', closed:'業務地圖尚未開放', 'round closed':'目前沒有開放自評' };
 async function rotSubCall(params, msg) {
   try {
     const r = await apiGet(params);
@@ -3558,10 +3466,7 @@ function rotMatrixHtml() {
       rows += `<tr><td class="task-info"><div class="task-name" style="cursor:pointer" onclick="rotOpen('${it.id}')"><span style="color:var(--text2);font-size:11px;margin-right:6px;">${it.id}</span>${esc(it.name)}</div>
         <div class="task-meta">${it.owners.map(esc).join('、') || '未指定'}${others.length ? '（非輪訓人員不評分）' : ''}${it.baseDiff != null ? `・難度${it.baseDiff}` : ''}</div></td>
         ${cells.map(({ p, rel, s, stale }) => {
-          if (!rel) {
-            const ps = rotPartSubs(it, p.name);
-            return ps.length ? `<td class="sc"><button class="rot-cell rot-part" title="${esc(p.name)}｜參與細項：${esc(ps.map(x => x.name).join('、'))}（不評分）" onclick="rotOpen('${it.id}')">參與</button></td>` : `<td class="sc"></td>`;
-          }
+          if (!rel) return `<td class="sc"></td>`;
           const cls = `rot-cell ${s ? 'rs' + s.score : 'rsn'}${rel === 'past' ? ' rs-carry' : ''}${stale ? ' warn-solo' : ''}`;
           const tip = `${p.name}｜${rel === 'cur' ? '現任' : '曾任'}｜${s ? `${s.score} ${rotLv(s.score).label}${s.date ? `・${rocDate(s.date)} 評` : ''}` : '尚未評分'}${stale ? '｜超過 6 個月沒評分' : ''}`;
           const click = rel === 'cur' ? `rotOpenPicker(event,'${it.id}','${esc(p.name)}')` : `rotOpen('${it.id}')`;
@@ -3574,7 +3479,7 @@ function rotMatrixHtml() {
     <th class="task-col">業務大項</th>
     ${P.map(p => `<th style="cursor:pointer" onclick="rotPickPerson('${esc(p.name)}')">${esc(p.name)}</th>`).join('')}
     <th>熟悉 ≥${R.pass}</th></tr></thead><tbody>${rows || `<tr><td colspan="${P.length + 2}" class="ov-empty">沒有符合條件的業務</td></tr>`}</tbody></table></div>
-    <div style="font-size:12px;color:var(--text2);margin-top:8px;">★ 現任：點格子新增評分（記今天日期）；橘框＝超過 6 個月沒評分；淡色＝曾任（點了開明細）；「參與」＝只負責其中細項、不評分；空白＝沒負責過</div>`;
+    <div style="font-size:12px;color:var(--text2);margin-top:8px;">★ 現任：點格子新增評分（記今天日期）；橘框＝超過 6 個月沒評分；淡色＝曾任（點了開明細）；空白＝沒負責過</div>`;
 }
 
 // 歷程待補清單
@@ -3677,7 +3582,6 @@ function rotOpen(gid) {
 
   // 目前負責人
   html += `<div class="rot-sec"><h4>目前負責人</h4>`;
-  if (isAdm) html += rotPendingOf('大項', gid).map(rotPendingLine).join('');
   if (!it.owners.length) html += `<div style="font-size:12px;color:var(--text2)">未指定</div>`;
   else if (!isAdm) html += `<div class="owners" style="display:flex;gap:6px;flex-wrap:wrap">${it.owners.map(o => rotChip(o)).join('')}</div>`;
   else html += `<table class="rot-tbl"><thead><tr><th>負責人</th><th>接手年月</th><th>目前分數</th>${isAdm ? '<th>歷次評分</th><th></th>' : ''}</tr></thead><tbody>
@@ -3722,9 +3626,9 @@ function rotOpen(gid) {
         交接年月 <input id="rot-f-month" value="${rotNowYm()}" style="width:70px">
         <button class="btn btn-sm btn-primary" onclick="rotSubmitOwner()">確定</button>
         <button class="btn btn-sm btn-default" onclick="rotForm(null)">取消</button>
-        <div class="hint">${f.type === 'swap' ? `${esc(f.from)} 會自動移到「歷任負責人」：交接年月當作他的「迄」，最後評分帶入最新分數（可再改）` : '同一項業務可以有多位負責人'}・交接年月填未來月份＝預計換手，該月 1 日自動生效</div></div>`;
+        <div class="hint">${f.type === 'swap' ? `${esc(f.from)} 會自動移到「歷任負責人」：交接年月當作他的「迄」，最後評分帶入最新分數（可再改）` : '同一項業務可以有多位負責人'}</div></div>`;
     } else if (f && f.type === 'leave') {
-      html += `<div class="rot-form">確定 <b>${esc(f.from)}</b> 卸任（不指定接手人）？ 卸任年月 <input id="rot-f-month" value="${rotNowYm()}" style="width:70px" title="填未來月份＝預計卸任，該月 1 日自動生效">
+      html += `<div class="rot-form">確定 <b>${esc(f.from)}</b> 卸任（不指定接手人）？ 卸任年月 <input id="rot-f-month" value="${rotNowYm()}" style="width:70px">
         <button class="btn btn-sm btn-danger" onclick="rotSubmitOwner()">確定卸任</button>
         <button class="btn btn-sm btn-default" onclick="rotForm(null)">取消</button></div>`;
     } else if (isDash) {
@@ -3801,10 +3705,8 @@ function rotOpen(gid) {
   const canAddSub = isAdm || (R.me && it.owners.includes(R.me));
   const canMng = s => isAdm || (R.me && rotOwnersOf(s).includes(R.me));
   const anyMng = subs.some(canMng);
-  const parts = rotParticipants(it);
-  const partHtml = Object.keys(parts).length ? `<div style="font-size:12px;color:var(--text2);margin:-2px 0 8px">參與細項（不是大項負責人，不評分）：${Object.entries(parts).map(([n, xs]) => `<b style="color:var(--text)">${esc(n)}</b>（${xs.map(x => esc(x.name)).join('、')}）`).join('；')}</div>` : '';
-  html += `<div class="rot-sec"><h4>細項（${subs.length}）</h4>${partHtml}${subs.length ? `<table class="rot-tbl"><thead><tr><th>編號</th><th>業務項目</th><th>負責人</th>${showDiff ? '<th>自評難度</th><th>需要協助</th>' : ''}${anyMng ? '<th></th>' : ''}</tr></thead><tbody>
-    ${subs.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.owner)}${isAdm ? rotSubHistLine(s) + rotPendingOf('細項', s.id).map(rotPendingLine).join('') : ''}</td>${showDiff ? `<td style="${s.diff >= R.highDiff ? 'color:var(--red);font-weight:700' : ''}">${s.diff != null ? s.diff : '—'}</td><td style="white-space:pre-wrap">${s.diff != null && s.diff >= R.highDiff && rotNoHelp(s.help) ? '<span style="color:var(--red);font-weight:600">未填（自評 ≥' + R.highDiff + ' 必填）</span>' : (esc(s.help) || '—')}</td>` : ''}${anyMng ? `<td style="white-space:nowrap">${canMng(s) ? rotSubMngBtns(s) : ''}</td>` : ''}</tr>${isAdm && R.subOwnerForm === s.id ? `<tr><td colspan="${3 + (showDiff ? 2 : 0) + (anyMng ? 1 : 0)}">${rotSubOwnerForm(s, it)}</td></tr>` : ''}`).join('')}
+  html += `<div class="rot-sec"><h4>細項（${subs.length}）</h4>${subs.length ? `<table class="rot-tbl"><thead><tr><th>編號</th><th>業務項目</th><th>負責人</th>${showDiff ? '<th>自評難度</th><th>需要協助</th>' : ''}${anyMng ? '<th></th>' : ''}</tr></thead><tbody>
+    ${subs.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.owner)}</td>${showDiff ? `<td style="${s.diff >= R.highDiff ? 'color:var(--red);font-weight:700' : ''}">${s.diff != null ? s.diff : '—'}</td><td style="white-space:pre-wrap">${s.diff != null && s.diff >= R.highDiff && rotNoHelp(s.help) ? '<span style="color:var(--red);font-weight:600">未填（自評 ≥' + R.highDiff + ' 必填）</span>' : (esc(s.help) || '—')}</td>` : ''}${anyMng ? `<td style="white-space:nowrap">${canMng(s) ? rotSubMngBtns(s) : ''}</td>` : ''}</tr>`).join('')}
     </tbody></table>` : '<div style="font-size:12px;color:var(--text2)">沒有細項</div>'}
     ${canAddSub ? (R.subForm === gid ? rotSubAddForm(it) : `<div style="margin-top:8px"><button class="btn btn-sm btn-default" onclick="R.subForm='${gid}';rotOpen('${gid}')">＋ 新增細項</button></div>`) : ''}</div>`;
 
@@ -3927,10 +3829,7 @@ async function rotSubmitOwner() {
   const month = document.getElementById('rot-f-month').value.trim();
   const to = f.type === 'leave' ? '' : rotPickName();
   if (f.type !== 'leave' && !to) { toast('請選擇同仁'); return; }
-  const ym = s => { const m = String(s).match(/^(\d{2,4})\D+(\d{1,2})/); return m ? (Number(m[1]) > 1911 ? Number(m[1]) - 1911 : Number(m[1])) * 100 + Number(m[2]) : 0; };
-  const future = ym(month) > ym(rotNowYm());
   await rotSave([{ type:'owner', gid, from: f.from || '', to, month }],
-    future ? `已排定預計換手：${month} 1 日自動生效` :
     f.type === 'swap' ? `已由 ${f.from} 換成 ${to}，${f.from} 已移到歷任負責人` : f.type === 'add' ? `已新增負責人 ${to}` : `${f.from} 已卸任`);
 }
 async function rotSubmitPast() {
@@ -4561,6 +4460,135 @@ function pfIvPrint() {
 
 
 loadAll();
+
+// ══════════════════════════════════════════════
+//  交辦事項（115/12/18）：不押完成日、不算延遲率；首頁看交辦日與已過幾天。只有管理員
+//  一件交辦給多人 → 每人各一筆，分開完成
+// ══════════════════════════════════════════════
+const TD = { form:false, sel:new Set() };
+function todoOpenOf(name) { return (G.todos||[]).filter(t => t.status !== 'done' && t.name === name); }
+function todoDays(from, to) {
+  const a = new Date(from + 'T00:00'), b = new Date((to || todayStr()) + 'T00:00');
+  return Math.max(0, Math.round((b - a) / 86400000));
+}
+function todoLevel(n) { return n >= 15 ? 'high' : n >= 8 ? 'mid' : ''; }
+function todoMD(d) { const p = String(d||'').split('-'); return p.length === 3 ? `${+p[1]}/${+p[2]}` : d; }
+function renderTodos() {
+  const el = document.getElementById('todo-section');
+  if (!el) return;
+  if (!isAdmin()) { el.innerHTML = ''; return; }
+  const fp = document.getElementById('ov-person-filter').value;
+  const all = (G.todos||[]).filter(t => !fp || t.name === fp);
+  const open = all.filter(t => t.status !== 'done').sort((a,b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  const done = all.filter(t => t.status === 'done').sort((a,b) => (b.doneDate||'').localeCompare(a.doneDate||''));
+  const people = G.members.filter(m => !m.hidden);
+  const form = TD.form ? `
+    <div class="todo-form">
+      <textarea id="td-text" rows="2" placeholder="交辦內容（例：整理 115 年 CFD 學分清單）"></textarea>
+      <div class="todo-chips">${people.map(m => `<label class="${TD.sel.has(m.name)?'on':''}"><input type="checkbox" ${TD.sel.has(m.name)?'checked':''} onchange="todoPick('${esc(m.name)}',this)">${esc(m.name)}</label>`).join('')}</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <label style="font-size:12px;color:var(--text2)">交辦日期</label>
+        <input type="date" id="td-date" value="${todayStr()}" max="${todayStr()}" style="width:auto">
+        <input type="text" id="td-note" placeholder="備註（可不填）" style="flex:1;min-width:160px">
+      </div>
+      <div style="font-size:12px;color:var(--text2)">選多位同仁會各建一筆，分開完成。</div>
+      <div style="text-align:right">
+        <button class="btn btn-sm btn-default" onclick="todoToggleForm(false)">取消</button>
+        <button class="btn btn-sm btn-primary" onclick="todoAdd()">交辦</button>
+      </div>
+    </div>` : '';
+  const row = t => {
+    const n = todoDays(t.date), lv = todoLevel(n);
+    const last = (t.log||[]).filter(l => l.text).slice(-1)[0];
+    return `<tr class="${lv ? 'todo-' + lv : ''}">
+      <td><div class="todo-text">${esc(t.text)}</div>
+        ${t.note ? `<div class="todo-sub">📎 ${esc(t.note)}</div>` : ''}
+        ${last ? `<div class="todo-sub">💬 ${esc(last.text)}（${todoMD(last.t.slice(0,10))}）</div>` : ''}</td>
+      <td style="white-space:nowrap">${esc(t.name)}</td>
+      <td style="white-space:nowrap">${todoMD(t.date)}</td>
+      <td><span class="todo-days ${lv}">${n === 0 ? '今天' : n + ' 天'}</span></td>
+      <td class="todo-acts">
+        <button class="btn btn-sm btn-default" title="記一句進度" onclick="todoProgress('${t.id}')">💬</button>
+        <button class="btn btn-sm btn-default" title="修改" onclick="todoEdit('${t.id}')">✏️</button>
+        <button class="btn btn-sm btn-default" title="刪除" onclick="todoDel('${t.id}')">🗑</button>
+        <button class="btn btn-sm btn-primary" onclick="todoDone('${t.id}')">✓ 完成</button>
+      </td></tr>`;
+  };
+  el.innerHTML = `<div class="todo-box">
+    <div class="todo-head">
+      <div class="section-title">📌 交辦中 <span class="badge">${open.length}</span></div>
+      <span style="font-size:11px;color:var(--text2)">已過 8–14 天橘色、15 天以上紅色</span>
+      <span style="flex:1"></span>
+      ${TD.form ? '' : '<button class="btn btn-sm btn-primary" onclick="todoToggleForm(true)">＋ 新增交辦</button>'}
+    </div>
+    ${form}
+    ${open.length ? `<table class="todo-table"><thead><tr><th>交辦事項</th><th>同仁</th><th>交辦日</th><th>已過</th><th></th></tr></thead>
+      <tbody>${open.map(row).join('')}</tbody></table>`
+      : '<div style="font-size:13px;color:var(--text2);padding:6px 0">目前沒有交辦中的事項</div>'}
+    ${done.length ? `<details class="todo-done"><summary>✅ 已完成交辦（${done.length}）</summary>
+      <table class="todo-table" style="margin-top:6px"><thead><tr><th>交辦事項</th><th>同仁</th><th>交辦日 → 完成日</th><th>花了</th><th></th></tr></thead>
+      <tbody>${done.map(t => `<tr>
+        <td><div class="todo-text">${esc(t.text)}</div>${t.note ? `<div class="todo-sub">📎 ${esc(t.note)}</div>` : ''}</td>
+        <td style="white-space:nowrap">${esc(t.name)}</td>
+        <td style="white-space:nowrap">${t.date} → ${t.doneDate}</td>
+        <td style="white-space:nowrap">${todoDays(t.date, t.doneDate)} 天</td>
+        <td class="todo-acts"><button class="btn btn-sm btn-default" onclick="todoReopen('${t.id}')">↩ 改回進行中</button>
+          <button class="btn btn-sm btn-default" title="刪除" onclick="todoDel('${t.id}')">🗑</button></td>
+      </tr>`).join('')}</tbody></table></details>` : ''}
+  </div>`;
+}
+function todoToggleForm(v) {
+  TD.form = v; TD.sel = new Set();
+  const fp = document.getElementById('ov-person-filter').value;
+  if (v && fp) TD.sel.add(fp);
+  renderTodos();
+  if (v) setTimeout(() => document.getElementById('td-text')?.focus(), 0);
+}
+function todoPick(name, cb) { cb.checked ? TD.sel.add(name) : TD.sel.delete(name); cb.parentElement.classList.toggle('on', cb.checked); }
+async function todoCall(op, msg) {
+  try {
+    const r = await apiGet({ action:'todoOp', op: JSON.stringify(op) });
+    if (!r || r.ok === false) { toast('失敗：' + (r && r.error === 'forbidden' ? '登入已逾時，請重新登入' : (r && r.error || '未知錯誤')), 3500); return false; }
+    G.todos = r.todos || [];
+    const c = bootLoad(); if (c && c.read) { c.read.todos = G.todos; bootSave('read', c.read); }
+    renderOverview();
+    if (msg) toast(msg);
+    return true;
+  } catch (e) { toast('連線失敗，請稍後再試', 3500); return false; }
+}
+async function todoAdd() {
+  const text = document.getElementById('td-text').value.trim();
+  const date = document.getElementById('td-date').value;
+  const note = document.getElementById('td-note').value.trim();
+  if (!text) { toast('請填交辦內容'); return; }
+  if (!TD.sel.size) { toast('請選擇同仁'); return; }
+  const names = [...TD.sel];
+  if (await todoCall({ type:'add', names, text, date, note }, `已交辦給 ${names.join('、')}`)) { TD.form = false; TD.sel = new Set(); renderTodos(); }
+}
+function todoGet(id) { return (G.todos||[]).find(t => t.id === id); }
+function todoProgress(id) {
+  const t = todoGet(id); if (!t) return;
+  const v = prompt(`「${t.text}」（${t.name}）\n記一句目前進度：`, '');
+  if (v && v.trim()) todoCall({ type:'progress', id, text: v.trim() }, '已記錄進度');
+}
+function todoEdit(id) {
+  const t = todoGet(id); if (!t) return;
+  const text = prompt('交辦內容：', t.text); if (text === null) return;
+  const date = prompt('交辦日期（yyyy-mm-dd）：', t.date); if (date === null) return;
+  const note = prompt('備註（可空白）：', t.note || ''); if (note === null) return;
+  todoCall({ type:'edit', id, text: text.trim(), date: date.trim(), note: note.trim() }, '已修改');
+}
+function todoDone(id) {
+  const t = todoGet(id); if (!t) return;
+  const d = prompt(`「${t.text}」（${t.name}）\n完成日期（預設今天，可改）：`, todayStr());
+  if (d === null) return;
+  todoCall({ type:'done', id, date: d.trim() || todayStr() }, `已完成，共 ${todoDays(t.date, d.trim() || todayStr())} 天`);
+}
+function todoReopen(id) { todoCall({ type:'reopen', id }, '已改回進行中'); }
+function todoDel(id) {
+  const t = todoGet(id); if (!t) return;
+  if (confirm(`確定刪除這筆交辦？\n「${t.text}」（${t.name}）`)) todoCall({ type:'del', id }, '已刪除');
+}
 </script>
 </body>
 </html>
